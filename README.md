@@ -191,6 +191,8 @@ UI SDK and esbuild are pinned in `package-lock.json`; `app.bundle.js` is
 embedded and served through the same content-hashed asset paths as CSS.
 No third-party CDN is contacted. Browsers with WebMCP can operate the
 allowlisted report controls; this does not change the read-only MCP server.
+The [MCP usage plan](docs/MCP-PLAN.md) separates remote analytics, browser
+control and native-app links, with client setup and compatibility work.
 `UI_ARTIFACT_DIR=/tmp/analytico-controls node tests/controls.mjs
 zig-out/bin/analytico` also saves screenshots of the disposable test site.
 
