@@ -116,9 +116,10 @@ retention and restores.
   dimension; today is summarised up to a cut 30 seconds behind the clock,
   and reports read the summaries plus the raw rows after the cut. Raw
   events stay the source of truth.
-- **The workspace is server-rendered HTML** with one small script for
-  instant navigation, live updates and keyboard shortcuts. No build step,
-  no client framework.
+- **The workspace is server-rendered HTML** with an embedded browser bundle
+  for navigation, live updates and UI SDK controls. Search, suggestions,
+  date ranges and reordering work with the keyboard. The normal Zig build
+  stays offline; browser assets are generated and committed during development.
 - **Your backend reports what the browser can't be trusted with:**
   confirmed payments, refunds, sign-ups, signed with a per-site secret.
   An order seen from both sides counts once, and the server's copy wins.
@@ -168,7 +169,9 @@ SSD), ReleaseSafe build, 7 October 2026:
 ## Development
 
 ```sh
-npm ci                                    # browser driver and axe-core, for tests
+npm ci                                   # pinned browser tools and UI dependencies
+npm run build:web                        # after changing assets/web JavaScript
+npm run check:web                        # verify the committed browser bundle
 zig build test -Doptimize=ReleaseSafe     # unit checks
 zig build e2e -Doptimize=ReleaseSafe      # every journey, in a real browser
 ```
@@ -178,8 +181,18 @@ against disposable SQLite data and loopback HTTP, with stand-ins for
 Google, Meta, Slack, OpenAI and Anthropic. They cover collection and
 every catalog report, the three tracking modes in Chromium, consent,
 replays, heatmaps, roles, public links, the API, AI sign-in and Ask,
-the workspace's speed features, and hostile HTTP clients. Chromium
+the workspace's speed features, keyboard controls, persisted reordering,
+restricted browser-agent actions, and hostile HTTP clients. Chromium
 defaults to `/usr/bin/chromium` (`CHROMIUM_PATH` changes it).
+
+The workspace source separates command search, filters, dates, editors,
+popup layers and browser-agent controls into modules under `assets/web`.
+UI SDK and esbuild are pinned in `package-lock.json`; `app.bundle.js` is
+embedded and served through the same content-hashed asset paths as CSS.
+No third-party CDN is contacted. Browsers with WebMCP can operate the
+allowlisted report controls; this does not change the read-only MCP server.
+`UI_ARTIFACT_DIR=/tmp/analytico-controls node tests/controls.mjs
+zig-out/bin/analytico` also saves screenshots of the disposable test site.
 
 Two more are run by hand before a release: [tests/load.mjs](tests/load.mjs)
 for the numbers above, and [tests/tour.mjs](tests/tour.mjs), which fills a

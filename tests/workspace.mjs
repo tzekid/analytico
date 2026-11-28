@@ -119,17 +119,17 @@ await journey("workspace", async (t) => {
   await filter.locator("[data-value]").fill("/checkout");
   await filter.getByRole("button", { name: "Apply" }).click();
   await page.waitForURL(/f=page%3A%2Fcheckout/);
-  assert.equal((await views.textContent()).trim(), "1");
+  await t.until(async () => (await views.textContent()).trim() === "1", "filtered page views rendered");
   await page.locator(".chips .chip", { hasText: "Page is /checkout" }).waitFor();
 
   // Alerts and notes from the actions menu, with an undo.
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("button", { name: "Create alert…" }).click();
+  await page.getByRole("menuitem", { name: "Create alert…" }).click();
   await page.locator("[data-alert-verdict]", { hasText: "Would" }).waitFor();
   await page.locator("#alert-dialog").getByRole("button", { name: "Create alert" }).click();
   await page.locator(".toast", { hasText: "Alert created" }).waitFor();
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("button", { name: "Add a note…" }).click();
+  await page.getByRole("menuitem", { name: "Add a note…" }).click();
   await page.locator("#note-dialog").getByLabel("Note").fill("Launch");
   await page.locator("#note-dialog").getByRole("button", { name: "Add note" }).click();
   await page.locator(".chart-mark", { hasText: "Launch" }).waitFor();

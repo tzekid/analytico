@@ -1,5 +1,10 @@
 Third-party assets embedded in the workspace
 
+app.bundle.js           UI SDK core and Web Components 0.1.0-beta.19,
+                        Apache License 2.0. https://github.com/vercel-labs/ui
+                        See vendor/ui-sdk/LICENSE. Versions and integrity
+                        hashes are pinned in package-lock.json.
+
 fonts/quando.woff2      Quando, Copyright 2011 Joana Correia (joana@joanacorreia.com).
                         SIL Open Font License 1.1. Latin subset.
 fonts/quicksand.woff2   Quicksand, Copyright 2011 The Quicksand Project Authors.

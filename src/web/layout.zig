@@ -63,10 +63,10 @@ pub fn begin(ctx: *Ctx, shell: Shell) !void {
     try render(w, "<div class=\"app\" id=\"app\"><nav class=\"sidebar\" aria-label=\"Workspace\"><a class=\"brand\" href=\"/\"><img src=\"{logo}\" alt=\"\"><span>Analytico</span></a>", .{ .logo = assets.path("favicon.svg") });
     if (shell.site) |site| {
         try render(w,
-            \\<button class="site-switch" popovertarget="site-menu" aria-label="Switch website"><span class="site-avatar">{initial}</span><div><strong>{title}</strong><small>{host}</small></div>
+            \\<ui-menu-trigger for="website-menu"><button class="site-switch" popovertarget="site-menu" aria-label="Switch website"><span class="site-avatar">{initial}</span><div><strong>{title}</strong><small>{host}</small></div>
         , .{ .initial = &[_]u8{site.initial()}, .title = site.title(), .host = site.host() });
         try icon(w, "chevrons-up-down");
-        try w.writeAll("</button><button class=\"search-trigger\" data-palette type=\"button\">");
+        try w.writeAll("</button></ui-menu-trigger><button class=\"search-trigger\" data-palette type=\"button\">");
         try icon(w, "sparkles");
         try w.writeAll("<span>Search or ask…</span><kbd>⌘K</kbd></button>");
         const online = try data.online(ctx.arena, ctx.db, site.id, ctx.now());
@@ -106,15 +106,15 @@ pub fn begin(ctx: *Ctx, shell: Shell) !void {
     try w.writeAll("</div></nav>");
     if (shell.site) |site| {
         // Outside the sidebar, which phones hide: the phone bar opens it too.
-        try w.writeAll("<div id=\"site-menu\" popover class=\"pop\" data-anchor=\".site-switch\"><div class=\"menu-label\">Websites</div>");
+        try w.writeAll("<ui-menu id=\"website-menu\" presentation=\"auto\" data-agent-hidden><ui-menu-content as-child><div id=\"site-menu\" popover class=\"pop\" data-anchor=\".site-switch\"><div class=\"menu-label\">Websites</div>");
         for (shell.sites) |other| {
-            try render(w, "<a class=\"menu-item\" href=\"/{slug}\"><span class=\"site-avatar site-avatar-s\">{initial}</span>{title}", .{ .slug = other.slug, .initial = &[_]u8{other.initial()}, .title = other.title() });
+            try render(w, "<ui-menu-item as-child value=\"{slug}\"><a class=\"menu-item\" href=\"/{slug}\"><span class=\"site-avatar site-avatar-s\">{initial}</span>{title}", .{ .slug = other.slug, .initial = &[_]u8{other.initial()}, .title = other.title() });
             if (other.id == site.id) try icon(w, "check");
-            try w.writeAll("</a>");
+            try w.writeAll("</a></ui-menu-item>");
         }
-        try w.writeAll("<div class=\"menu-sep\"></div><a class=\"menu-item\" href=\"/setup\">");
+        try w.writeAll("<div class=\"menu-sep\"></div><ui-menu-item as-child value=\"setup\"><a class=\"menu-item\" href=\"/setup\">");
         try icon(w, "plus");
-        try w.writeAll("Add a website</a></div>");
+        try w.writeAll("Add a website</a></ui-menu-item></div></ui-menu-content></ui-menu>");
     }
     if (shell.site) |site| {
         try render(w, "<main class=\"main\" data-site=\"{slug}\"{!view}>", .{ .slug = site.slug, .view = if (shell.has_view) try html.print(ctx.arena, " data-view=\"{carry}\"", .{ .carry = shell.carry }) else "" });
@@ -122,9 +122,9 @@ pub fn begin(ctx: *Ctx, shell: Shell) !void {
     try w.writeAll("<div class=\"panel\" id=\"panel\">");
     if (shell.site) |site| {
         // Phones: the site switcher and settings float above the page.
-        try render(w, "<div class=\"phone-bar\"><button class=\"phone-site glass\" type=\"button\" popovertarget=\"site-menu\" aria-label=\"Switch website\"><img src=\"{logo}\" alt=\"\"><span><strong>{title}</strong><small>{host}</small></span>", .{ .logo = assets.path("favicon.svg"), .title = site.title(), .host = site.host() });
+        try render(w, "<div class=\"phone-bar\"><ui-menu-trigger for=\"website-menu\"><button class=\"phone-site glass\" type=\"button\" popovertarget=\"site-menu\" aria-label=\"Switch website\"><img src=\"{logo}\" alt=\"\"><span><strong>{title}</strong><small>{host}</small></span>", .{ .logo = assets.path("favicon.svg"), .title = site.title(), .host = site.host() });
         try icon(w, "chevrons-up-down");
-        try render(w, "</button><a class=\"phone-round glass\" href=\"/settings?site={slug}\" aria-label=\"Settings\">", .{ .slug = site.slug });
+        try render(w, "</button></ui-menu-trigger><a class=\"phone-round glass\" href=\"/settings?site={slug}\" aria-label=\"Settings\">", .{ .slug = site.slug });
         try icon(w, "settings");
         try w.writeAll("</a></div>");
     }
@@ -201,12 +201,12 @@ pub fn end(ctx: *Ctx) !void {
     try w.writeAll("</div>");
     if (shell.site) |site| {
         try render(w,
-            \\<dialog class="palette" id="palette" data-source="/{slug}/palette.json" data-ask="/{slug}/ask" aria-label="Search or ask"><div class="palette-input">
+            \\<dialog class="palette" id="palette" data-source="/{slug}/palette.json" data-ask="/{slug}/ask" aria-label="Search or ask" data-agent-hidden><ui-command filter="false" aria-label="Search commands"><div class="palette-input">
         , .{ .slug = site.slug });
         try icon(w, "search");
         try w.writeAll(
-            \\<input type="text" placeholder="Search pages, sources, settings — or ask a question" autocomplete="off" spellcheck="false" aria-label="Search or ask"><kbd>esc</kbd></div><div class="palette-list" role="listbox" aria-label="Results"></div>
-            \\<div class="palette-foot">↑↓ to move · ↵ to open · questions go to your AI provider</div></dialog>
+            \\<ui-command-input><input type="text" placeholder="Search pages, sources, settings — or ask a question" autocomplete="off" spellcheck="false" aria-label="Search or ask"></ui-command-input><kbd>esc</kbd></div><p class="palette-status" data-palette-status role="status"></p><ui-command-list class="palette-list" aria-label="Results"></ui-command-list>
+            \\<div class="palette-foot">↑↓ to move · ↵ to open · questions go to your AI provider</div></ui-command></dialog>
         );
     }
     try w.writeAll("</body></html>");
@@ -247,6 +247,7 @@ pub const Head = struct {
 
 pub fn head(ctx: *Ctx, options: Head) !void {
     const w = ctx.w();
+    if (options.view != null and options.fixed_period.len == 0) try render(w, "<an-report-view view=\"{view}\" aria-label=\"Analytics view\">", .{ .view = ctx.target });
     if (options.view) |view| if (options.fixed_period.len == 0) try periodPill(ctx, view, options);
     try render(w, "<header class=\"head\"><div class=\"head-text\"><div class=\"title-row\"><h1 class=\"title\">{title}</h1>{!badge}</div>", .{ .title = options.title, .badge = options.badge });
     if (options.subtitle.len != 0) try render(w, "<p class=\"subtitle\">{subtitle}</p>", .{ .subtitle = options.subtitle });
@@ -254,7 +255,10 @@ pub fn head(ctx: *Ctx, options: Head) !void {
     try w.writeAll(options.extra);
     if (options.view) |view| try controls(ctx, view, options);
     try w.writeAll("</div></header>");
-    if (options.view) |view| try chips(ctx, view, options.path);
+    if (options.view) |view| {
+        try chips(ctx, view, options.path);
+        if (options.fixed_period.len == 0) try w.writeAll("</an-report-view>");
+    }
 }
 
 /// Once the period bar scrolls away, a small pill at the top keeps the
@@ -352,6 +356,7 @@ fn rangePopover(ctx: *Ctx, view: data.View, path: []const u8) !void {
     const first_date = data.civil(first);
     const today_date = data.civil(today);
     try render(w,
+        \\<ui-calendar mode="range" time-zone="UTC" max-days="366" default-value="{from},{to}" min="{min}" max="{max}" today="{max}" aria-label="Report dates" data-agent-hidden><div class="calendar-head"><ui-calendar-previous><button type="button" aria-label="Previous month">‹</button></ui-calendar-previous><ui-calendar-heading></ui-calendar-heading><ui-calendar-next><button type="button" aria-label="Next month">›</button></ui-calendar-next></div><ui-calendar-grid><ui-calendar-weekdays><template><ui-calendar-weekday></ui-calendar-weekday></template></ui-calendar-weekdays><ui-calendar-weeks><template><ui-calendar-day></ui-calendar-day></template></ui-calendar-weeks></ui-calendar-grid></ui-calendar>
         \\<label class="field">From<input class="input" type="date" name="from" value="{from}" min="{min}" max="{max}" required></label>
         \\<label class="field">To<input class="input" type="date" name="to" value="{to}" min="{min}" max="{max}" required></label>
         \\<p class="field-error" data-range-error hidden></p>
@@ -390,7 +395,7 @@ fn filterPopover(ctx: *Ctx, view: data.View, path: []const u8) !void {
     try render(w, "<button class=\"btn\" type=\"button\" popovertarget=\"filter-pop\" aria-label=\"Filter\"{!pressed}>", .{ .pressed = if (view.filters.len != 0) " aria-pressed=\"true\"" else "" });
     try icon(w, "filter");
     try render(w,
-        \\<span class="btn-label">Filter{!count}</span></button><div id="filter-pop" popover class="pop pop-wide" data-anchor="[popovertarget=filter-pop]" data-for="{view}"><form method="get" action="{path}" data-filter-form data-match="/{slug}/match.json">
+        \\<span class="btn-label">Filter{!count}</span></button><div id="filter-pop" popover class="pop pop-wide" data-anchor="[popovertarget=filter-pop]" data-for="{view}" data-agent-hidden><form method="get" action="{path}" data-filter-form data-match="/{slug}/match.json">
     , .{ .path = path, .slug = view.site.slug, .count = if (view.filters.len != 0) try std.fmt.allocPrint(ctx.arena, " · {d}", .{view.filters.len}) else "", .view = try view.href(ctx.arena, path, &.{}) });
     try hiddenState(ctx, view, &.{ "f", "fm" });
     try render(w,
@@ -403,11 +408,14 @@ fn filterPopover(ctx: *Ctx, view: data.View, path: []const u8) !void {
     , .{ .all = if (!view.any) " checked" else "", .any = if (view.any) " checked" else "" });
     const rows = if (view.filters.len == 0) &[_]data.Filter{.{ .dim = .source, .value = "" }} else view.filters;
     for (rows) |filter| try conditionRow(w, filter);
+    try w.writeAll("<template data-condition-template>");
+    try conditionRow(w, .{ .dim = .source, .value = "" });
+    try w.writeAll("</template>");
     try w.writeAll("</div><button type=\"button\" class=\"link add-condition\" data-add-condition>");
     try icon(w, "plus");
     try w.writeAll(
         \\Add condition</button><div class="callout mt-10" data-match-out hidden></div></div>
-        \\<datalist id="filter-values"></datalist><div class="pop-section row-between">
+        \\<div class="pop-section row-between">
     );
     if (view.filters.len != 0) {
         try w.writeAll("<button class=\"btn btn-quiet\" type=\"button\" data-dialog=\"segment-dialog\" commandfor=\"segment-dialog\" command=\"show-modal\">");
@@ -435,7 +443,7 @@ pub fn conditionRow(w: *std.Io.Writer, filter: data.Filter) !void {
     for (std.enums.values(data.Dim)) |dim| try render(w, "<option value=\"{value}\"{!selected}>{label}</option>", .{ .value = dim, .selected = if (dim == filter.dim) " selected" else "", .label = dim.label() });
     try render(w,
         \\</select><div class="row nowrap"><select class="input input-op" name="fo" data-op aria-label="Comparison"><option value=""{!is}>is</option><option value="!"{!not}>is not</option></select>
-        \\<input class="input" name="fv" data-value list="filter-values" value="{value}" placeholder="Value" autocomplete="off"></div>
+        \\<ui-autocomplete default-value="{value}" filter="contains" open-on-focus><ui-autocomplete-input><input class="input" name="fv" data-value value="{value}" placeholder="Value" aria-label="Filter value" autocomplete="off"></ui-autocomplete-input><ui-autocomplete-content class="suggestions" side-offset="6" hidden><ui-autocomplete-status></ui-autocomplete-status><ui-autocomplete-empty>No suggestions. Enter any value.</ui-autocomplete-empty><ui-autocomplete-list></ui-autocomplete-list></ui-autocomplete-content></ui-autocomplete></div>
         \\<button type="button" class="btn btn-quiet btn-icon" data-remove-condition aria-label="Remove condition">
     , .{ .is = if (!filter.negate) " selected" else "", .not = if (filter.negate) " selected" else "", .value = filter.value });
     try icon(w, "x");
@@ -445,40 +453,40 @@ pub fn conditionRow(w: *std.Io.Writer, filter: data.Filter) !void {
 fn actionsMenu(ctx: *Ctx, view: data.View, path: []const u8) !void {
     const w = ctx.w();
     const site = view.site;
-    try w.writeAll("<button class=\"btn btn-icon btn-actions\" type=\"button\" popovertarget=\"actions-pop\" aria-label=\"More actions\">");
+    try w.writeAll("<ui-menu presentation=\"auto\" data-agent-hidden><ui-menu-trigger><button class=\"btn btn-icon btn-actions\" type=\"button\" popovertarget=\"actions-pop\" aria-label=\"More actions\">");
     try icon(w, "more");
-    try w.writeAll("<span class=\"btn-label phone-only\">Actions</span></button><div id=\"actions-pop\" popover class=\"pop\" data-anchor=\"[popovertarget=actions-pop]\"><button class=\"menu-item accent\" type=\"button\" data-palette data-ask-view>");
+    try w.writeAll("<span class=\"btn-label phone-only\">Actions</span></button></ui-menu-trigger><ui-menu-content as-child><div id=\"actions-pop\" popover class=\"pop\" data-anchor=\"[popovertarget=actions-pop]\"><ui-menu-item as-child value=\"ask\"><button class=\"menu-item accent\" type=\"button\" data-palette data-ask-view>");
     try icon(w, "sparkles");
     const tab = ctx.param("tab") orelse "";
     const tech = ctx.param("tech") orelse "";
-    try render(w, "Ask about this view…<kbd>⌘J</kbd></button><div class=\"menu-sep\"></div><a class=\"menu-item\" href=\"{href}\" download>", .{ .href = try view.href(ctx.arena, try std.fmt.allocPrint(ctx.arena, "/{s}/export.csv", .{site.slug}), &.{ .{ "view", path }, .{ "tab", tab }, .{ "tech", tech }, .{ "q", ctx.param("q") orelse "" } }) });
+    try render(w, "Ask about this view…<kbd>⌘J</kbd></button></ui-menu-item><div class=\"menu-sep\"></div><ui-menu-item as-child value=\"csv\"><a class=\"menu-item\" href=\"{href}\" download>", .{ .href = try view.href(ctx.arena, try std.fmt.allocPrint(ctx.arena, "/{s}/export.csv", .{site.slug}), &.{ .{ "view", path }, .{ "tab", tab }, .{ "tech", tech }, .{ "q", ctx.param("q") orelse "" } }) });
     try icon(w, "download");
     const exported = if (@import("overview.zig").exportDim(path, tab, tech)) |dim| switch (dim) {
         .page => "pages",
         .source => "sources",
         else => "devices",
     } else "daily totals";
-    try render(w, "Download {what} (CSV)</a><button class=\"menu-item\" type=\"button\" data-print>", .{ .what = exported });
+    try render(w, "Download {what} (CSV)</a></ui-menu-item><ui-menu-item as-child value=\"print\"><button class=\"menu-item\" type=\"button\" data-print>", .{ .what = exported });
     try icon(w, "print");
-    try w.writeAll("Download PDF</button><div class=\"menu-sep\"></div><button class=\"menu-item\" type=\"button\" data-dialog=\"schedule-dialog\" commandfor=\"schedule-dialog\" command=\"show-modal\">");
+    try w.writeAll("Download PDF</button></ui-menu-item><div class=\"menu-sep\"></div><ui-menu-item as-child value=\"schedule\"><button class=\"menu-item\" type=\"button\" data-dialog=\"schedule-dialog\" commandfor=\"schedule-dialog\" command=\"show-modal\">");
     try icon(w, "mail");
-    try w.writeAll("Schedule email…</button><button class=\"menu-item\" type=\"button\" data-dialog=\"alert-dialog\" commandfor=\"alert-dialog\" command=\"show-modal\">");
+    try w.writeAll("Schedule email…</button></ui-menu-item><ui-menu-item as-child value=\"alert\"><button class=\"menu-item\" type=\"button\" data-dialog=\"alert-dialog\" commandfor=\"alert-dialog\" command=\"show-modal\">");
     try icon(w, "bell-plus");
-    try w.writeAll("Create alert…</button><button class=\"menu-item\" type=\"button\" data-dialog=\"note-dialog\" commandfor=\"note-dialog\" command=\"show-modal\">");
+    try w.writeAll("Create alert…</button></ui-menu-item><ui-menu-item as-child value=\"note\"><button class=\"menu-item\" type=\"button\" data-dialog=\"note-dialog\" commandfor=\"note-dialog\" command=\"show-modal\">");
     try icon(w, "pin");
-    try w.writeAll("Add a note…</button>");
+    try w.writeAll("Add a note…</button></ui-menu-item>");
     const on_overview = std.mem.eql(u8, path, try std.fmt.allocPrint(ctx.arena, "/{s}", .{site.slug}));
     if (ctx.can(.admin) and on_overview) {
-        try w.writeAll("<div class=\"menu-sep\"></div><button class=\"menu-item\" type=\"button\" data-dialog=\"share-dialog\" commandfor=\"share-dialog\" command=\"show-modal\">");
+        try w.writeAll("<div class=\"menu-sep\"></div><ui-menu-item as-child value=\"share\"><button class=\"menu-item\" type=\"button\" data-dialog=\"share-dialog\" commandfor=\"share-dialog\" command=\"show-modal\">");
         try icon(w, "share");
-        try w.writeAll("Share publicly…</button>");
+        try w.writeAll("Share publicly…</button></ui-menu-item>");
     }
     if (view.filters.len != 0) {
-        try w.writeAll("<button class=\"menu-item\" type=\"button\" data-dialog=\"segment-dialog\" commandfor=\"segment-dialog\" command=\"show-modal\">");
+        try w.writeAll("<ui-menu-item as-child value=\"segment\"><button class=\"menu-item\" type=\"button\" data-dialog=\"segment-dialog\" commandfor=\"segment-dialog\" command=\"show-modal\">");
         try icon(w, "bookmark");
-        try w.writeAll("Save as segment…</button>");
+        try w.writeAll("Save as segment…</button></ui-menu-item>");
     }
-    try w.writeAll("</div>");
+    try w.writeAll("</div></ui-menu-content></ui-menu>");
     try viewDialogs(ctx, view, path);
     if (ctx.can(.admin) and on_overview) try @import("share.zig").dialog(ctx, site, null, try std.fmt.allocPrint(ctx.arena, "{s} overview", .{site.title()}));
 }

@@ -15,6 +15,7 @@
         "vendor/sqlite/README.md",
         "vendor/passcay",
         "vendor/zbor",
+        "vendor/ui-sdk",
         "tests",
         "tools",
         "deploy",

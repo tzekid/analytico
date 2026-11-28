@@ -480,7 +480,7 @@ await journey("v3", async (t) => {
 
   await page.goto(`${originA}/shop`);
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("button", { name: "Share publicly…" }).click();
+  await page.getByRole("menuitem", { name: "Share publicly…" }).click();
   await page.locator("#share-dialog").getByLabel("Password (optional)").fill("open sesame");
   await page.locator("#share-dialog").getByRole("button", { name: "Create public link" }).click();
   const shareToast = await page.locator(".toast", { hasText: "Public link ready" }).textContent();

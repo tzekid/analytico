@@ -1,7 +1,14 @@
 {
   "private": true,
+  "scripts": {
+    "build:web": "node tools/build_web.mjs",
+    "check:web": "node tools/build_web.mjs --check"
+  },
   "devDependencies": {
+    "@ui-sdk/core": "0.1.0-beta.19",
+    "@ui-sdk/web": "0.1.0-beta.19",
     "axe-core": "4.14.0",
+    "esbuild": "0.28.2",
     "playwright-core": "1.58.2"
   }
 }

@@ -245,7 +245,7 @@ await step("41-shortcuts", "Keyboard shortcuts (?)", "Workspace", async (p) => {
 await step("42-note", "Add a chart note", "Workspace", async (p) => {
   await p.goto(`${base}/fieldnotes?range=30d`);
   await p.getByRole("button", { name: "More actions" }).click();
-  await p.getByRole("button", { name: "Add a note…" }).click();
+  await p.getByRole("menuitem", { name: "Add a note…" }).click();
   await p.locator("#note-dialog").getByLabel("Note").fill("Autumn bulbs campaign");
   await p.locator("#note-dialog").getByRole("button", { name: "Add note" }).click();
   await p.locator(".chart-mark", { hasText: "Autumn bulbs" }).waitFor();
@@ -260,7 +260,7 @@ await step("43-keep-draft", "Keep the drafted anomaly note", "Workspace", async 
 await step("44-alert", "Create an alert (with a 30-day preview)", "Workspace", async (p) => {
   await p.goto(`${base}/fieldnotes?range=30d`);
   await p.getByRole("button", { name: "More actions" }).click();
-  await p.getByRole("button", { name: "Create alert…" }).click();
+  await p.getByRole("menuitem", { name: "Create alert…" }).click();
   await p.locator("[data-alert-verdict]", { hasText: "Would" }).waitFor();
   await delay(400);
 }, { full: false });
@@ -274,7 +274,7 @@ let shareUrl = "";
 await step("48-share", "Share a public link", "Workspace", async (p) => {
   await p.goto(`${base}/fieldnotes?range=30d`);
   await p.getByRole("button", { name: "More actions" }).click();
-  await p.getByRole("button", { name: "Share publicly…" }).click();
+  await p.getByRole("menuitem", { name: "Share publicly…" }).click();
   await p.locator("#share-dialog").getByRole("button", { name: "Create public link" }).click();
   const toast = await p.locator(".toast", { hasText: "Public link ready" }).textContent();
   shareUrl = /(http\S+\/share\/[0-9a-f]{64})/.exec(toast)[1];

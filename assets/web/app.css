@@ -1,3 +1,4 @@
+@layer ui-sdk;
 /* Analytico workspace. Tokens mirror the Sketch foundations page. */
 @font-face { font-family: "Quando"; src: url("quando.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Quicksand"; src: url("quicksand.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
@@ -48,7 +49,7 @@
     --blue: #6aa5ec; --violet: #a690e0; --teal: #4cbab5; --amber: #e0a64a;
     --blue-wash: #6aa5ec1f; --blue-soft: #1d2a3a; --blue-pale: #2c4a6e; --blue-line: #2c4a6e; --blue-mark: #6aa5ec80;
     --violet-wash: #2a2436; --violet-pale: #4a3f66; --teal-wash: #1c302f; --amber-wash: #33281a; --tone-blue-wash: #1d2a3a;
-    --primary: #d9533f; --primary-hover: #e5604e;
+    --primary: #c44835; --primary-hover: #bd4433;
     --surface-hover: #262120; --shimmer: #2f2926; --sidebar: #1f1b19; --glass: #211d1bd9; --glass-border: #ffffff14;
     --brand-select: #e5604e4d; --brand-ring: #e5604e40; --brand-line: #e5604e4d;
     --good-bg: #57b8861a; --good-line: #57b8864d; --warn-line: #e0a64a4d; --bad-line: #ef7a764d;
@@ -777,9 +778,9 @@ dialog.leaving::backdrop { opacity: 0; transition: opacity .34s ease-out; }
 @keyframes sheet-up { from { transform: translateY(calc(100% + 40px)); } }
 @media (max-width: 720px) { dialog.sheet[open], dialog.dialog[open] { animation: sheet-up .42s var(--sheet-ease); } }
 /* Popover menus fade in by their button, and out. */
-.pop { transition: opacity .12s ease-out, transform .12s ease-out, display .12s allow-discrete, overlay .12s allow-discrete; }
-.pop:not(:popover-open):not(.as-sheet) { opacity: 0; transform: translateY(-4px); }
-@starting-style { .pop:popover-open:not(.as-sheet) { opacity: 0; transform: translateY(-4px); } }
+.pop:not([data-presentation=sheet]) { transition: opacity .12s ease-out, transform .12s ease-out, display .12s allow-discrete, overlay .12s allow-discrete; }
+.pop:not(:popover-open):not(.as-sheet):not([data-presentation=sheet]) { opacity: 0; transform: translateY(-4px); }
+@starting-style { .pop:popover-open:not(.as-sheet):not([data-presentation=sheet]) { opacity: 0; transform: translateY(-4px); } }
 /* A page shown from memory while its fresh copy loads. */
 html.refreshing::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 100; background: linear-gradient(90deg, transparent, var(--brand-wash), transparent); background-size: 50% 100%; animation: loading 1.4s infinite linear; }
 .chart.drillable .chart-plot { cursor: pointer; }
@@ -1213,3 +1214,52 @@ details > summary { cursor: pointer; }
   .feed-source { grid-area: meta; font-size: 12px; color: var(--ink-2); }
   .feed-country, .feed-device { display: none; }
 }
+
+/* Native controls stay usable before the custom elements upgrade. */
+ui-menu, ui-menu-trigger, ui-menu-item, ui-menu-content[as-child], ui-command-input { display: contents; }
+an-report-view, ui-command, ui-command-list, ui-command-group, ui-command-group-label, ui-autocomplete, ui-autocomplete-list { display: block; }
+ui-calendar:not(:defined) { display: none; }
+.palette-input ui-command-input { display: contents; }
+.palette-input input { min-width: 0; width: 100%; }
+.palette-status { margin: 0; padding: 12px 20px; color: var(--ink-2); font-size: 13px; }
+.palette-item { cursor: pointer; outline-offset: -2px; }
+.palette-item[data-highlighted] { background: var(--subtle); }
+.palette-item.ask[data-highlighted] { background: var(--brand-wash); }
+.menu-item[data-highlighted] { background: var(--subtle); }
+.pop[data-slot=menu-content] { min-width: 230px; max-width: min(360px, calc(100vw - 24px)); }
+.cond ui-autocomplete { flex: 1; min-width: 0; }
+.cond ui-autocomplete input { width: 100%; }
+.suggestions { margin: 0; padding: 5px; border: 1px solid var(--border-strong); border-radius: var(--radius-s); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop); min-width: var(--anchor-width); max-width: min(440px, calc(100vw - 24px)); max-height: min(280px, var(--available-height)); overflow: auto; }
+.suggestions [data-slot=autocomplete-item] { padding: 9px 11px; border-radius: var(--radius-xs); overflow-wrap: anywhere; cursor: pointer; }
+.suggestions [data-highlighted] { background: var(--brand-wash); }
+.suggestions ui-autocomplete-empty, .suggestions ui-autocomplete-status { display: block; padding: 8px 11px; font-size: 12px; color: var(--ink-2); }
+[data-match-out] { display: flex; flex-direction: column; gap: 3px; }
+[data-describe-out] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+ui-calendar { display: block; min-width: 0; }
+.calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+ui-calendar-heading { font: 600 13px/20px var(--sans); }
+.calendar-head button { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--surface); font-size: 20px; }
+.calendar-head button:disabled { color: var(--muted); opacity: .5; cursor: default; }
+ui-calendar-grid { display: table; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0 3px; }
+ui-calendar-weekdays > [role=row], ui-calendar-weeks > [role=row] { display: table-row; }
+ui-calendar-weekdays, ui-calendar-weeks { display: table-row-group; }
+ui-calendar-weekday, ui-calendar-day { display: table-cell; text-align: center; vertical-align: middle; height: 32px; font: 500 12px/20px var(--sans); }
+ui-calendar-weekday { height: 24px; color: var(--muted); font-size: 11px; }
+ui-calendar-day { cursor: pointer; border-radius: var(--radius-xs); }
+ui-calendar-day:hover { background: var(--subtle); }
+ui-calendar-day[data-selected], ui-calendar-day[data-preview] { background: var(--brand-wash); }
+ui-calendar-day[data-range-start], ui-calendar-day[data-range-end] { background: var(--primary); color: var(--on-brand); }
+ui-calendar-day[data-today]:not([data-range-start]):not([data-range-end]) { box-shadow: inset 0 0 0 1px var(--primary); }
+ui-calendar-day[data-outside] { color: var(--muted); }
+ui-calendar-day[data-disabled] { opacity: .4; cursor: default; }
+.range-form { gap: 10px; }
+[data-drag] { touch-action: none; cursor: grab; }
+.step-item [data-drag] { border: 0; flex: none; }
+[data-grabbed] { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: var(--radius-s); }
+[data-dragging] { transform: translate(var(--drag-x, 0), var(--drag-y, 0)); position: relative; z-index: 2; }
+[data-grabbed] [data-drag] { cursor: grabbing; }
+[data-saved] { max-width: 240px; }
+
+.pop[data-slot=menu-content][data-presentation=sheet] { width: 100%; min-width: 0; max-width: none; max-height: 88dvh; padding: 22px 8px calc(16px + env(safe-area-inset-bottom)); border: 0; border-radius: 28px 28px 0 0; box-shadow: 0 -8px 32px var(--elev); --sheet-backdrop: var(--scrim); }
+.pop[data-presentation=sheet]::before { content: ""; position: absolute; top: 8px; left: calc(50% - 18px); width: 37px; height: 5px; border-radius: 3px; background: var(--border-strong); }
+.pop[data-presentation=sheet] .menu-item { padding: 12px 14px; font-size: 16px; }

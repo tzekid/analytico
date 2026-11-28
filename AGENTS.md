@@ -19,9 +19,12 @@ country, region and city at ingest. The CLI and the
 server-rendered web workspace are the product interfaces; both read the same
 fixed queries. Caddy owns TLS and public routing.
 
-The workspace renders complete HTML in Zig. One small embedded script makes
-navigation, forms, dialogs and charts feel instant; every page also works as
-plain HTML. AI is optional: each person's own ChatGPT plan (Sign in with
+The workspace renders complete HTML in Zig. Its embedded browser bundle
+combines the navigation runtime with UI SDK Web Components and behaviors;
+every page also works as plain HTML. Source modules live in `assets/web`.
+`npm run build:web` regenerates the committed `app.bundle.js`; `npm run
+check:web` verifies it. Normal Zig builds use that asset offline and never
+invoke npm. AI is optional: each person's own ChatGPT plan (Sign in with
 ChatGPT, OpenAI's open-source program, straight to the Responses API), an
 operator key for Anthropic, OpenAI or a loopback OpenAI-compatible endpoint, or a
 read-only MCP connector for Claude and ChatGPT. `web/agent.zig` is the one
@@ -125,6 +128,20 @@ workspace.
   replacing it (so focus and open menus survive), and remembers each
   website's period (never filters). Without it every link and form still
   works as a plain page load.
+- UI SDK owns the state and descendants of its control roots. The bootstrap
+  records their server markup before upgrade; navigation retains a root when
+  that markup is unchanged, and replaces it as a whole otherwise. Dispose
+  detached controllers and cancel their pending requests. Do not patch SDK
+  attributes or descendants with the page morpher.
+- Browser-agent tools operate only the report-view primitive's allowlisted
+  actions. Its snapshot contains period, comparison, country and device,
+  never arbitrary filter values. Menus, search, filter editors, calendars and
+  reordering are hidden from that bridge. The server report catalog remains
+  the only source of analytics for the existing AI/MCP integrations.
+- Before changing UI SDK integration, read the installed version's
+  `node_modules/@ui-sdk/web/docs/llms.txt` and the relevant component docs.
+  Custom primitives also use the relevant headings of `docs/core.md` and
+  `docs/rendering.md`. Pin core and the Web Components adapter together.
 
 ## Data safety
 

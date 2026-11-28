@@ -652,14 +652,14 @@ pub fn dashboards(ctx: *Ctx, site: data.Site, id: ?i64) !void {
     const path = try std.fmt.allocPrint(arena, "/{s}/dashboards/{d}", .{ site.slug, current.id });
     var extra: std.Io.Writer.Allocating = .init(arena);
     if (editing) {
-        try render(&extra.writer, "<span class=\"saved\" data-saved hidden>✓ Saved</span><button class=\"btn\" type=\"button\" data-copy-link>Share</button><a class=\"btn btn-primary\" href=\"{href}\">Done</a>", .{ .href = try view.href(arena, path, &.{}) });
+        try render(&extra.writer, "<span class=\"saved\" data-saved hidden>✓ Saved</span><button class=\"btn\" type=\"button\" data-copy-link>Share</button><a class=\"btn btn-primary\" data-dashboard-done href=\"{href}\">Done</a>", .{ .href = try view.href(arena, path, &.{}) });
     } else {
         try render(&extra.writer, "<a class=\"btn\" href=\"{href}\">", .{ .href = try view.href(arena, path, &.{.{ "edit", "1" }}) });
         try icon(&extra.writer, "pencil");
         try extra.writer.writeAll("<span class=\"btn-label\">Edit</span></a>");
     }
     if (ctx.can(.admin)) try extra.writer.writeAll("<button class=\"btn\" type=\"button\" data-dialog=\"share-dialog\" commandfor=\"share-dialog\" command=\"show-modal\">Share publicly…</button>");
-    try layout.head(ctx, .{ .title = current.name, .subtitle = if (editing) "Editing — drag to rearrange · changes save automatically" else try std.fmt.allocPrint(arena, "{f}", .{view.range}), .view = if (editing) null else view, .path = path, .extra = extra.written() });
+    try layout.head(ctx, .{ .title = current.name, .subtitle = if (editing) "Editing — drag a handle or use Space and arrow keys · changes save automatically" else try std.fmt.allocPrint(arena, "{f}", .{view.range}), .view = if (editing) null else view, .path = path, .extra = extra.written() });
     if (all.len > 1 or editing) {
         try w.writeAll("<nav class=\"tabs\">");
         for (all) |item| try render(w, "<a href=\"{href}\"{!current}>{name}</a>", .{ .href = try view.href(arena, try std.fmt.allocPrint(arena, "/{s}/dashboards/{d}", .{ site.slug, item.id }), &.{}), .current = if (item.id == current.id) " aria-current=\"page\"" else "", .name = item.name });
@@ -668,7 +668,7 @@ pub fn dashboards(ctx: *Ctx, site: data.Site, id: ?i64) !void {
     }
     const base = try std.fmt.allocPrint(arena, "/{s}", .{site.slug});
     const totals_now = try data.totals(arena, ctx.db, view, view.range.start_ms, view.range.end_ms);
-    try render(w, "<form method=\"post\" action=\"{path}/save\" data-dashboard{!editing}><input type=\"hidden\" name=\"widgets\" value=\"{widgets}\"></form><div class=\"grid grid-2\" data-tiles>", .{ .path = path, .editing = if (editing) " data-editing" else "", .widgets = current.widgets });
+    try render(w, "<form method=\"post\" action=\"{path}/save\" data-dashboard{!editing}><input type=\"hidden\" name=\"widgets\" value=\"{widgets}\"></form><an-reorder class=\"grid grid-2\" data-tiles data-context=\"{path}\" orientation=\"grid\" data-agent-hidden>", .{ .path = path, .editing = if (editing) " data-editing" else "", .widgets = current.widgets });
     var keys = std.mem.splitScalar(u8, current.widgets, ',');
     while (keys.next()) |key| {
         const info = widgetInfo(key) orelse continue;
@@ -700,10 +700,10 @@ pub fn dashboards(ctx: *Ctx, site: data.Site, id: ?i64) !void {
             try icon(w, widget.icon);
             try render(w, "<strong>{title}</strong><small>{hint}</small></button>", .{ .title = widget.title, .hint = widget.hint });
         }
-        try render(w, "</form></div></div><form class=\"mt-16\" method=\"post\" action=\"{path}/delete\" data-undo=\"Dashboard deleted\"><button class=\"btn btn-quiet\">", .{ .path = path });
+        try render(w, "</form></div></an-reorder><form class=\"mt-16\" method=\"post\" action=\"{path}/delete\" data-undo=\"Dashboard deleted\"><button class=\"btn btn-quiet\">", .{ .path = path });
         try icon(w, "trash");
         try render(w, "Delete dashboard</button></form><dialog class=\"dialog\" id=\"dashboard-dialog\"{!open}><form method=\"post\" action=\"/{slug}/dashboards\"><div class=\"dialog-head\"><div><h2>New dashboard</h2><p>Starts with the essentials; edit it right after.</p></div></div><div class=\"dialog-body\"><label class=\"field\">Name<input class=\"input\" name=\"name\" required maxlength=\"60\"></label></div><div class=\"dialog-foot\"><button class=\"btn\" type=\"button\" data-close>Cancel</button><button class=\"btn btn-primary\">Create</button></div></form></dialog>", .{ .open = layout.requested(ctx, "dashboard-dialog"), .slug = site.slug });
-    } else try w.writeAll("</div>");
+    } else try w.writeAll("</an-reorder>");
     if (ctx.can(.admin)) try @import("share.zig").dialog(ctx, site, current.id, current.name);
     return layout.end(ctx);
 }

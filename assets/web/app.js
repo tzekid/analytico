@@ -1,11 +1,16 @@
+import { setupReportView } from "./report-view.js";
+import { createLayers, closePopup } from "./layers.js";
+import { renumber, funnelChanged, saveDashboard, dashboardSaved } from "./editors.js";
+import { setupFilter, encodeConditions } from "./filters.js";
+import { setupRangeForm } from "./dates.js";
+import { $, $$, number, debounce, here, getJson, disposeDetached, prepareControls, serverMarkup, invalidateControl, replaceControl } from "./dom.js";
+import { createPalette } from "./palette.js";
+
 // Analytico workspace runtime. Pages are complete server-rendered HTML; this
 // file makes moving between them instant and adds the few interactions HTML
 // cannot express. Everything works without it, just with full page loads.
 (() => {
   "use strict";
-  const $ = (selector, root = document) => root.querySelector(selector);
-  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
-  const number = (value) => Math.round(value).toLocaleString("en-US");
   const duration = (ms) => {
     const seconds = Math.round(Math.max(ms, 0) / 1000);
     if (seconds < 60) return `${seconds}s`;
@@ -13,15 +18,10 @@
     if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
     return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
   };
-  const debounce = (fn, wait) => {
-    let timer;
-    return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), wait); };
-  };
-  const here = () => location.pathname + location.search;
   // Requests from the workspace's own navigation say so; the server answers
   // them without the parts a full page load needs.
   const getPage = (url) => fetch(url, { headers: { "x-requested-with": "fetch" } });
-  const getJson = (url) => fetch(url).then((response) => response.json());
+
 
   // ------------------------------------------------------------ navigation
 
@@ -164,6 +164,14 @@
       }
       return;
     }
+    if (serverMarkup.has(from)) {
+      if (serverMarkup.get(from) !== to.outerHTML) {
+        replaceControl(from, to);
+      }
+      return;
+    }
+    if (from.id === "palette" && from.dataset.source === to.dataset.source) return;
+    if (from.dataset.ready && from.dataset.for && from.dataset.for === to.dataset.for) return;
     // Elements set up by this script (charts, players) stay as they are, or
     // are replaced whole when their data changed.
     if (from.hasAttribute("data-ready")) {
@@ -196,7 +204,10 @@
         const next = current.nextSibling;
         update(current, target);
         current = next;
-      } else from.insertBefore(target, current);
+      } else {
+        prepareControls(target);
+        from.insertBefore(target, current);
+      }
     }
     while (current) {
       const next = current.nextSibling;
@@ -252,7 +263,7 @@
   // The stylesheet and script this page runs on. A page naming others comes
   // from an upgraded server; its markup needs them, so it loads whole.
   const assetsOf = (doc) => `${doc.querySelector("link[rel=stylesheet]")?.getAttribute("href")} ${doc.querySelector("script[src]")?.getAttribute("src")}`;
-  const ownAssets = `${$("link[rel=stylesheet]")?.getAttribute("href")} ${document.currentScript?.getAttribute("src")}`;
+  const ownAssets = assetsOf(document);
 
   function swap(html, url, mode, keepScroll, scrollTo = null) {
     const next = new DOMParser().parseFromString(html, "text/html");
@@ -270,7 +281,9 @@
     if (openSheet && nextSheet && new URL(url, location.href).pathname === location.pathname) {
       // Tabs inside a sheet: swap its content in place, no close/reopen.
       const focused = openSheet.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
-      openSheet.innerHTML = nextSheet.innerHTML;
+      prepareControls(nextSheet);
+      openSheet.replaceChildren(...nextSheet.childNodes);
+      disposeDetached();
       ($$("a[href]", openSheet).find((link) => focused && link.getAttribute("href") === focused) || openSheet).focus({ preventScroll: true });
       openSheet.dataset.closeHref = nextSheet.dataset.closeHref || "";
       openSheet.scrollTop = 0;
@@ -360,11 +373,13 @@
     const method = (submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase();
     const action = new URL(submitter?.getAttribute("formaction") || form.getAttribute("action") || here(), location.href);
     const body = new FormData(form);
+    const draft = new URLSearchParams(body).toString();
     if (submitter?.name) body.append(submitter.name, submitter.value);
     if (method === "get") {
       const params = new URLSearchParams();
       for (const [key, value] of body) if (value !== "") params.append(key, value);
       action.search = params.toString();
+      closePopup(form.closest("[popover]"));
       return navigate(action.href, { mode: form.hasAttribute("data-live-search") ? "replace" : "push", keepScroll: action.pathname === location.pathname });
     }
     if (form.dataset.undo && !form.dataset.undoing) return deferWithUndo(form, submitter);
@@ -372,7 +387,7 @@
     // Anything fetched before a change may now be stale.
     forgetPages();
     const busy = form.dataset.busy;
-    const buttons = $$("button", form);
+    const buttons = $$(form.hasAttribute("data-autosave") ? "button:not([type=button]):not([type=reset])" : "button", form);
     // Switches stay usable: the change already shows, the server confirms it.
     const optimistic = form.querySelector("[data-autosubmit]") !== null;
     if (!optimistic) buttons.forEach((button) => { button.disabled = true; });
@@ -385,6 +400,7 @@
       const html = type.startsWith("text/html") ? await response.text() : null;
       // Sent; if the page moved on meanwhile, its answer isn't shown.
       if (id !== navigation) return;
+      if (form.hasAttribute("data-autosave") && form.isConnected && new URLSearchParams(new FormData(form)).toString() !== draft) return;
       if (html === null) { location.reload(); return; }
       const finalUrl = new URL(response.url);
       // From an upgraded server, the answer becomes the whole page: loading
@@ -397,6 +413,7 @@
         document.close();
         return;
       }
+      invalidateControl(form);
       swap(html, finalUrl.href, response.redirected ? (finalUrl.pathname === location.pathname ? "replace" : "push") : "none", finalUrl.pathname === location.pathname);
     } catch {
       // Never sent again on its own: the server may have done it already (a
@@ -431,7 +448,7 @@
 
   function deferWithUndo(form, submitter) {
     flushUndo();
-    form.closest("[popover]")?.hidePopover?.();
+    closePopup(form.closest("[popover]"));
     const row = form.closest("tr, .list-row, .chip, li, .rank-row");
     if (row) row.hidden = true;
     const toast = document.createElement("div");
@@ -516,6 +533,7 @@
 
   document.addEventListener("submit", (event) => {
     const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
     if (form.hasAttribute("data-native") || event.defaultPrevented) return;
     event.preventDefault();
     if (form.matches("[data-filter-form]")) encodeConditions(form);
@@ -535,7 +553,7 @@
       const url = new URL(link.href);
       if (!navigable(url)) return;
       event.preventDefault();
-      if (link.closest("[popover]")) link.closest("[popover]").hidePopover?.();
+      closePopup(link.closest("[popover]"));
       // The tab you're on, tapped again, scrolls back to the top, as on iOS.
       if (link.closest(".tabbar") && link.hasAttribute("aria-current") && url.pathname === location.pathname && scrollY > 0) {
         scrollTo({ top: 0, behavior: "smooth" });
@@ -669,6 +687,7 @@
     if (dialog.matches(":modal")) return;
     dialog.close();
     dialog.showModal();
+    layers.track(dialog);
   }
 
   let sheetFrom = null, returning = false;
@@ -700,7 +719,7 @@
   let pull = null;
   const sheetAt = (node) => node.closest?.("dialog.sheet[open], dialog.dialog[open], [popover].as-sheet:popover-open");
   const dismissSheet = (sheet) => {
-    if (sheet.matches("[popover]")) sheet.hidePopover();
+    if (sheet.matches("[popover]")) closePopup(sheet);
     else closeDialog(sheet, { dragged: true });
   };
   const heights = () => ({ half: Math.round(innerHeight * 0.56), full: Math.round(innerHeight * 0.92) });
@@ -811,58 +830,12 @@
     }
   }, true);
 
-  // Phones: a tap on the dimmed page around a popover sheet closes the sheet
-  // and nothing else, as on iOS; it doesn't also press what lies under it.
-  let scrimTap = false;
-  document.addEventListener("pointerdown", (event) => {
-    const open = $("[popover].as-sheet:popover-open");
-    scrimTap = !!open && !open.contains(event.target);
-  }, true);
-  document.addEventListener("mousedown", (event) => { if (scrimTap) event.preventDefault(); }, true);
-  for (const type of ["pointercancel", "keydown"]) document.addEventListener(type, () => { scrimTap = false; }, true);
-  document.addEventListener("click", (event) => {
-    if (!scrimTap) return;
-    scrimTap = false;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  }, true);
-
-  // The button that opened a popover anchors it, so the period pill's
-  // sheets open by the pill, not by the period bar scrolled out of sight.
-  let invoker = null;
-  document.addEventListener("click", (event) => { invoker = event.target.closest?.("[popovertarget]") || invoker; }, true);
-
-  // Phones get popovers as sheets from the bottom of the screen, decided
-  // before one shows so that it rises into place rather than appearing.
-  document.addEventListener("beforetoggle", (event) => {
-    const pop = event.target;
-    if (!(pop instanceof HTMLElement) || !pop.hasAttribute("popover") || event.newState !== "open") return;
-    pop.classList.toggle("as-sheet", phone());
-    if (phone()) pop.style.left = pop.style.top = "";
-  }, true);
+  const layers = createLayers({ closeDialog, phone });
   document.addEventListener("toggle", (event) => {
     const pop = event.target;
-    if (!(pop instanceof HTMLElement) || !pop.hasAttribute("popover") || event.newState !== "open") return;
-    if (pop.classList.contains("as-sheet")) {
-      if (pop.matches("#filter-pop")) setupFilter(pop);
-      return;
-    }
-    const opener = invoker?.getAttribute("popovertarget") === pop.id && invoker.getBoundingClientRect().height ? invoker : null;
-    const anchor = opener || (pop.dataset.anchor ? $(pop.dataset.anchor) : null);
-    if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    pop.style.position = "fixed";
-    pop.style.margin = "0";
-    const width = pop.offsetWidth;
-    const height = pop.offsetHeight;
-    let left = rect.right - width > 8 && rect.left + width > innerWidth - 8 ? rect.right - width : rect.left;
-    left = Math.max(8, Math.min(left, innerWidth - width - 8));
-    let top = rect.bottom + 6;
-    if (top + height > innerHeight - 8 && rect.top - height - 6 > 8) top = rect.top - height - 6;
-    pop.style.left = `${left}px`;
-    pop.style.top = `${top}px`;
+    if (!pop.matches?.(".pop[popover]") || event.newState !== "open") return;
     if (pop.matches("#filter-pop")) setupFilter(pop);
-    $("input:not([type=hidden]), select", pop)?.focus({ preventScroll: true });
+    if (!pop.matches("[data-slot=menu-content]") && !phone()) $("input:not([type=hidden]), select", pop)?.focus({ preventScroll: true });
   }, true);
 
   // ------------------------------------------------------------ small behaviours
@@ -881,7 +854,6 @@
     const target = event.target;
     if (target.closest("[data-live-search]")) liveSearch(target.form);
     if (target.closest("[data-alert-form]")) alertPreviewSoon(target.closest("dialog"));
-    if (target.closest("[data-filter-form]")) matchSoon(target.closest("form"));
   });
 
   const liveSearch = debounce((form) => form.requestSubmit(), 250);
@@ -1191,83 +1163,11 @@
 
   // ------------------------------------------------------------ palette and ask
 
-  let paletteItems = null;
-  let paletteSource = "";
-  let paletteSelected = 0;
-
-  function openPalette(question = "") {
-    const palette = $("#palette");
-    if (!palette) return;
-    const input = $("input", palette);
-    input.value = question;
-    if (!palette.open) palette.showModal();
-    input.focus();
-    if (paletteSource !== palette.dataset.source) {
-      paletteSource = palette.dataset.source;
-      paletteItems = null;
-      getJson(paletteSource).then((items) => { paletteItems = items; renderPalette(); }).catch(() => {});
-    }
-    renderPalette();
-  }
-
-  function renderPalette() {
-    const palette = $("#palette");
-    if (!palette) return;
-    const query = $("input", palette).value.trim();
-    const list = $(".palette-list", palette);
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = (paletteItems || []).filter((item) => terms.every((term) => `${item.t} ${item.h} ${item.g}`.toLowerCase().includes(term))).slice(0, 40);
-    const rows = [];
-    if (query) rows.push({ g: "Ask", i: "sparkles", t: query, h: "Ask your AI provider about this view", ask: true });
-    rows.push(...(query ? matches : matches.filter((item) => item.g !== "Pages" && item.g !== "Sources")));
-    paletteSelected = Math.min(paletteSelected, Math.max(0, rows.length - 1));
-    let group = "";
-    list.innerHTML = "";
-    rows.forEach((row, position) => {
-      if (row.g !== group) {
-        group = row.g;
-        const heading = document.createElement("div");
-        heading.className = "palette-group";
-        heading.textContent = group;
-        list.appendChild(heading);
-      }
-      const item = document.createElement(row.ask ? "button" : "a");
-      item.className = `palette-item${row.ask ? " ask" : ""}`;
-      item.setAttribute("role", "option");
-      item.setAttribute("aria-selected", String(position === paletteSelected));
-      if (row.ask) { item.type = "button"; item.style.cssText = "width:100%;border:0;background:none;text-align:left"; } else item.href = row.u;
-      const badge = document.createElement("span");
-      badge.className = "badge";
-      badge.style.background = row.ask ? "" : "var(--subtle)";
-      badge.innerHTML = `<svg class="i" aria-hidden="true"><use href="${document.querySelector("use")?.getAttribute("href")?.split("#")[0] || ""}#${row.i}"/></svg>`;
-      const text = document.createElement("span");
-      const title = document.createElement("strong");
-      title.textContent = row.ask ? `Ask: “${row.t}”` : row.t;
-      const hint = document.createElement("small");
-      hint.textContent = row.h;
-      text.append(title, hint);
-      item.append(badge, text);
-      item.addEventListener("click", (event) => { event.preventDefault(); choose(row); });
-      item.addEventListener("mousemove", () => { if (paletteSelected !== position) { paletteSelected = position; highlight(); } });
-      list.appendChild(item);
-    });
-    if (!rows.length) list.innerHTML = `<p class="hint" style="padding:12px">${paletteItems ? "Type to search pages, sources and settings — or ask a question." : "Loading…"}</p>`;
-  }
-
-  function highlight() {
-    $$("#palette .palette-item").forEach((item, position) => item.setAttribute("aria-selected", String(position === paletteSelected)));
-    $$("#palette .palette-item")[paletteSelected]?.scrollIntoView({ block: "nearest" });
-  }
-
-  function choose(row) {
-    const palette = $("#palette");
-    palette.close();
-    if (row.ask) return ask(palette.dataset.ask, row.t);
-    navigate(row.u);
-  }
+  const openPalette = createPalette({ navigate, ask });
 
   function showThinking(question) {
     $("#ask-sheet")?.remove();
+    disposeDetached();
     const sheet = document.createElement("dialog");
     sheet.className = "sheet";
     sheet.id = "ask-sheet";
@@ -1348,119 +1248,6 @@
   // The link opens OpenAI in a new tab; this dialog waits for the loopback
   // callback, or takes the address pasted from that tab.
 
-  document.addEventListener("keydown", (event) => {
-    if ((event.metaKey || event.ctrlKey) && (event.key === "k" || event.key === "j")) {
-      if (!$("#palette")) return;
-      event.preventDefault();
-      openPalette();
-      return;
-    }
-    const palette = $("#palette");
-    if (!palette?.open) return;
-    const items = $$(".palette-item", palette);
-    if (event.key === "ArrowDown") { event.preventDefault(); paletteSelected = Math.min(items.length - 1, paletteSelected + 1); highlight(); }
-    if (event.key === "ArrowUp") { event.preventDefault(); paletteSelected = Math.max(0, paletteSelected - 1); highlight(); }
-    if (event.key === "Enter") { event.preventDefault(); items[paletteSelected]?.click(); }
-  });
-
-  document.addEventListener("input", (event) => {
-    if (event.target.closest("#palette")) { paletteSelected = 0; renderPalette(); }
-  });
-
-
-  // ------------------------------------------------------------ filter popover
-
-  function setupFilter(pop) {
-    if (pop.dataset.ready) return;
-    pop.dataset.ready = "1";
-    const form = $("form", pop);
-    const conditions = $("[data-conditions]", pop);
-    const template = $("[data-condition]", conditions).cloneNode(true);
-    $("[data-value]", template).value = "";
-    pop.addEventListener("click", (event) => {
-      if (event.target.closest("[data-add-condition]")) {
-        const row = template.cloneNode(true);
-        conditions.appendChild(row);
-        $("[data-value]", row).focus();
-        suggest(form, row);
-      }
-      const remove = event.target.closest("[data-remove-condition]");
-      if (remove) {
-        const rows = $$("[data-condition]", conditions);
-        if (rows.length > 1) remove.closest("[data-condition]").remove();
-        else $("[data-value]", rows[0]).value = "";
-        matchSoon(form);
-      }
-    });
-    pop.addEventListener("change", (event) => { if (event.target.matches("[data-dim]")) suggest(form, event.target.closest("[data-condition]")); });
-    pop.addEventListener("focusin", (event) => { if (event.target.matches("[data-value]")) suggest(form, event.target.closest("[data-condition]")); });
-    $$(".seg input", pop).forEach((radio) => radio.addEventListener("change", () => matchSoon(form)));
-    // Plain language: the server turns the description into a view, shown as
-    // chips to check before applying.
-    const describe = $("[data-describe]", pop);
-    const question = $("[data-describe-q]", describe);
-    const out = $("[data-describe-out]", describe);
-    async function described() {
-      if (!question.value.trim()) return;
-      out.hidden = false;
-      out.innerHTML = `<span class="hint">Reading that…</span>`;
-      try {
-        const response = await fetch(describe.dataset.describe, { method: "POST", body: new URLSearchParams({ q: question.value, view: here() }), headers: { "x-requested-with": "fetch" } });
-        const result = await response.json();
-        const node = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
-        if (result.error) return out.replaceChildren(node("div", "callout callout-warn", result.error));
-        const chips = node("div", "row", "");
-        chips.append(...result.chips.map((chip) => node("span", "chip chip-plain", chip)));
-        const apply = Object.assign(node("a", "btn btn-primary", "Apply"), { href: result.href });
-        const box = node("div", "row-between", "");
-        box.append(chips, apply);
-        out.replaceChildren(box);
-      } catch {
-        out.textContent = "Couldn’t reach Analytico. Try again.";
-      }
-    }
-    $("[data-describe-go]", describe).addEventListener("click", described);
-    question.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); described(); } });
-    matchSoon(form);
-  }
-
-  function encodeConditions(form) {
-    $$("[data-condition]", form).forEach((row) => {
-      // The row's own fields are named for a plain submit without this
-      // script; here one encoded `f` stands for them.
-      $$("[data-dim], [data-op], [data-value]", row).forEach((field) => field.removeAttribute("name"));
-      const value = $("[data-value]", row).value.trim();
-      const hidden = $("[data-encoded]", row);
-      hidden.disabled = !value;
-      hidden.value = value ? `${$("[data-dim]", row).value}${$("[data-op]", row).value}:${value}` : "";
-    });
-  }
-
-  const suggestions = new Map();
-  function suggest(form, row) {
-    const dim = $("[data-dim]", row).value;
-    const list = $("#filter-values");
-    const base = form.dataset.match.replace("match.json", "values.json");
-    const range = new URLSearchParams(location.search).get("range") || "";
-    const key = `${base}?dim=${dim}&range=${range}`;
-    const fill = (values) => { list.innerHTML = ""; values.forEach((value) => { const option = document.createElement("option"); option.value = value; list.appendChild(option); }); };
-    if (suggestions.has(key)) return fill(suggestions.get(key));
-    getJson(key).then((values) => { suggestions.set(key, values); fill(values); }).catch(() => {});
-  }
-
-  const matchSoon = debounce((form) => {
-    if (!form?.dataset.match) return;
-    encodeConditions(form);
-    const params = new URLSearchParams();
-    for (const [key, value] of new FormData(form)) if (value) params.append(key, value);
-    const out = $("[data-match-out]", form);
-    getJson(`${form.dataset.match}?${params}`).then((result) => {
-      const share = result.total ? (result.visitors / result.total) * 100 : 0;
-      out.hidden = false;
-      out.innerHTML = `<div class="grow"><strong class="num" style="font-size:16px">${number(result.visitors)} visitors match</strong><div class="hint">${share.toFixed(0)}% of all visitors in this period</div></div><span style="width:120px;height:6px;border-radius:3px;background:var(--border);overflow:hidden"><span style="display:block;height:100%;width:${share}%;background:var(--brand)"></span></span>`;
-    }).catch(() => {});
-  }, 250);
-
   // ------------------------------------------------------------ alerts preview
 
   const alertPreviewSoon = debounce((dialog) => alertPreview(dialog), 300);
@@ -1480,63 +1267,6 @@
       else verdict.textContent = `Would have triggered ${result.hits.length === 1 ? "once" : `${result.hits.length} times`} — ${result.hits.slice(-3).map((hit) => `${hit.day} (${hit.change})`).join(", ")}. ${result.hits.length > 4 ? "Consider a higher threshold." : "Not too noisy."}`;
     }).catch(() => {});
   }
-
-  // ------------------------------------------------------------ funnels and dashboards
-
-  let dragged = null;
-  document.addEventListener("dragstart", (event) => {
-    dragged = event.target.closest("[data-step], .dash-tile[draggable]");
-    if (dragged) { event.dataTransfer.effectAllowed = "move"; dragged.style.opacity = ".5"; }
-  });
-  document.addEventListener("dragend", () => {
-    if (!dragged) return;
-    dragged.style.opacity = "";
-    const builder = dragged.closest("[data-funnel-builder]");
-    const tiles = dragged.closest("[data-tiles]");
-    dragged = null;
-    if (builder) funnelChanged(builder);
-    if (tiles) saveDashboard();
-  });
-  document.addEventListener("dragover", (event) => {
-    if (!dragged) return;
-    const over = event.target.closest("[data-step], .dash-tile[draggable]");
-    if (!over || over === dragged || over.parentElement !== dragged.parentElement) return;
-    event.preventDefault();
-    const rect = over.getBoundingClientRect();
-    const after = dragged.matches("[data-step]") ? event.clientY > rect.top + rect.height / 2 : event.clientX > rect.left + rect.width / 2 || event.clientY > rect.bottom - 10;
-    over.parentElement.insertBefore(dragged, after ? over.nextSibling : over);
-  });
-
-
-  function renumber(builder) {
-    $$("[data-steps] [data-step]", builder).forEach((row, index) => {
-      $(".step-num", row).textContent = String(index + 1);
-      const kind = $("select", row).value;
-      const input = $("input", row);
-      input.setAttribute("list", kind === "path" ? "funnel-paths" : "funnel-events");
-      input.placeholder = kind === "path" ? "/pricing" : "signup";
-    });
-  }
-
-  const autosave = debounce((builder) => {
-    const filled = $$("[data-steps] input", builder).filter((input) => input.value.trim()).length;
-    if (filled >= 2) builder.requestSubmit();
-  }, 700);
-  function funnelChanged(builder) {
-    renumber(builder);
-    if (builder.hasAttribute("data-autosave")) autosave(builder);
-  }
-
-  async function saveDashboard() {
-    const form = $("form[data-dashboard]");
-    if (!form) return;
-    const keys = $$("[data-tiles] .dash-tile").map((tile) => tile.dataset.key);
-    const body = new URLSearchParams({ widgets: keys.join(",") });
-    await fetch(form.action, { method: "POST", body, headers: { accept: "application/json" } });
-    const saved = $("[data-saved]");
-    if (saved) { saved.hidden = false; setTimeout(() => { saved.hidden = true; }, 2000); }
-  }
-
 
   // ------------------------------------------------------------ passkeys
 
@@ -1747,34 +1477,6 @@
     const id = setInterval(() => { if (!dialog.open) clearInterval(id); else check(); }, 3000);
   }
 
-  // ---- dates: To can't be before From; Apply waits for a valid range.
-  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const shortDate = (iso) => { const d = new Date(`${iso}T00:00:00Z`); return `${d.getUTCDate()} ${monthNames[d.getUTCMonth()]}`; };
-  function setupRangeForm(form) {
-    if (form.dataset.ready) return;
-    form.dataset.ready = "1";
-    const { from, to } = form.elements;
-    const error = $("[data-range-error]", form);
-    const apply = $(".btn-primary", form);
-    const first = from.min;
-    const check = () => {
-      to.min = from.value && from.value > first ? from.value : first;
-      let message = "";
-      if (from.value && to.value && to.value < from.value) message = `To is before From — pick ${shortDate(from.value)} or later.`;
-      else if ((from.value && !from.checkValidity()) || (to.value && !to.checkValidity())) message = `Pick dates between ${shortDate(first)} and ${shortDate(from.max)}.`;
-      error.textContent = message;
-      error.hidden = !message;
-      to.setAttribute("aria-invalid", message ? "true" : "false");
-      apply.disabled = Boolean(message) || !from.value || !to.value;
-      // The button names what it will show.
-      if (!apply.disabled) {
-        const days = Math.round((Date.parse(to.value) - Date.parse(from.value)) / 86400000) + 1;
-        apply.textContent = days === 1 ? `Show ${shortDate(from.value)} · hour by hour` : `Show ${shortDate(from.value)} – ${shortDate(to.value)} · ${days} days`;
-      } else apply.textContent = "Show these dates";
-    };
-    form.addEventListener("input", check);
-    check();
-  }
   // The toast after a corrected range offers "Change": it opens the dates.
   function openDatesFromHash() {
     if (location.hash !== "#dates") return;
@@ -1784,6 +1486,7 @@
   window.addEventListener("hashchange", openDatesFromHash);
 
   function init() {
+    disposeDetached();
     selected = -1;
     watchPeriodBar();
     $$(".chart[data-chart]").forEach(setupChart);
@@ -1803,6 +1506,7 @@
       const padding = panelPadding();
       if (dialog.matches("[data-sheet]") && besidePage) dialog.show();
       else dialog.showModal();
+      layers.track(dialog);
       sheetRoom = panelPadding() - padding;
       reveal = null;
       revealSelected(dialog, OPEN_MS);
@@ -1826,6 +1530,7 @@
     connectLive();
     $$("[data-lazy]:not([data-ready])").forEach((node) => lazyObserver ? lazyObserver.observe(node) : loadLazy(node));
     rememberView();
+    setupReportView(navigate);
     $$("[data-funnel-builder]").forEach(renumber);
     $$("[data-replay]").forEach(setupPlayer);
   }
@@ -1836,11 +1541,15 @@
   // runs (one returning false passes the click on); a click nothing claims
   // may close a dialog by its backdrop, or follow a link or a table row.
   const actions = [
+    ["[data-dashboard-done]", (link, event) => {
+      event.preventDefault();
+      dashboardSaved().then(() => { forgetPages(); navigate(link.href); }).catch(() => {});
+    }],
     ["[data-dialog]", (opener, event) => {
       event.preventDefault();
       const dialog = document.getElementById(opener.dataset.dialog);
       if (!dialog) return;
-      opener.closest("[popover]")?.hidePopover?.();
+      closePopup(opener.closest("[popover]"));
       if (opener.dataset.restore) $$("[data-restore-name]", dialog).forEach((node) => { node.textContent = opener.dataset.restore; });
       if (opener.dataset.noteDay) { const day = $("input[name=day]", dialog); if (day) day.value = opener.dataset.noteDay; }
       if (opener.dataset.connect) setupConnect(dialog, opener.dataset.connect);
@@ -1892,7 +1601,7 @@
     }],
     ["[data-palette]", (trigger, event) => {
       event.preventDefault();
-      trigger.closest("[popover]")?.hidePopover?.();
+      closePopup(trigger.closest("[popover]"));
       const sheet = trigger.closest("dialog");
       if (sheet && sheet !== $("#palette")) sheet.close();
       openPalette(trigger.dataset.question || "");

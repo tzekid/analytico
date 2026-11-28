@@ -208,11 +208,11 @@ fn builder(ctx: *Ctx, site: data.Site, action: []const u8, name: []const u8, ste
     const w = ctx.w();
     try render(w, "<form class=\"card\" method=\"post\" action=\"{action}\" data-funnel-builder{!autosave}><div class=\"card-head\"><h2>Steps</h2></div>", .{ .action = action, .autosave = if (creating) "" else " data-autosave" });
     if (creating) try render(w, "<label class=\"field mb-14\">Name<input class=\"input\" name=\"name\" value=\"{name}\" required maxlength=\"64\" placeholder=\"Signup funnel\"></label>", .{ .name = name });
-    try w.writeAll("<div class=\"step-list\" data-steps>");
+    try render(w, "<an-reorder class=\"step-list\" data-steps data-context=\"{action}\" data-agent-hidden>", .{ .action = action });
     const rows = if (steps.len == 0) &[_]Step{ .{ .kind = "path", .value = "" }, .{ .kind = "event", .value = "" } } else steps;
     for (rows, 0..) |step, index| try stepRow(w, index, step);
     if (steps.len == 1) try stepRow(w, 1, .{ .kind = "event", .value = "" });
-    try w.writeAll("</div><template data-step-template>");
+    try w.writeAll("</an-reorder><template data-step-template>");
     try stepRow(w, 0, .{ .kind = "event", .value = "" });
     try w.writeAll("</template><button type=\"button\" class=\"add-tile add-step\" data-add-step>");
     try icon(w, "plus");
@@ -229,7 +229,7 @@ fn builder(ctx: *Ctx, site: data.Site, action: []const u8, name: []const u8, ste
 fn stepRow(w: *std.Io.Writer, index: usize, step: Step) !void {
     const page = std.mem.eql(u8, step.kind, "path");
     try render(w,
-        \\<div class="step-item" data-step draggable="true"><span class="step-num">{n}</span><div class="row nowrap gap-6"><select class="input step-kind" name="kind" aria-label="Step type"><option value="path"{!page}>Page</option><option value="event"{!event}>Event</option></select><input class="input mono step-match" name="match" value="{value}" list="{list}" placeholder="{placeholder}" aria-label="Step match"></div><button type="button" class="btn btn-quiet btn-icon" data-remove-step aria-label="Remove step">
+        \\<div class="step-item" data-step><button type="button" class="step-num" data-drag aria-label="Move step">{n}</button><div class="row nowrap gap-6"><select class="input step-kind" name="kind" aria-label="Step type"><option value="path"{!page}>Page</option><option value="event"{!event}>Event</option></select><input class="input mono step-match" name="match" value="{value}" list="{list}" placeholder="{placeholder}" aria-label="Step match"></div><button type="button" class="btn btn-quiet btn-icon" data-remove-step aria-label="Remove step">
     , .{ .n = index + 1, .page = if (page) " selected" else "", .event = if (std.mem.eql(u8, step.kind, "event")) " selected" else "", .value = step.value, .list = if (page) "funnel-paths" else "funnel-events", .placeholder = if (page) "/pricing" else "signup" });
     try icon(w, "x");
     try w.writeAll("</button></div>");

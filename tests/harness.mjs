@@ -183,6 +183,7 @@ export async function journey(name, story) {
     assert.doesNotMatch(t.log, /web_request_failed|chatgpt_callback_failed|panic/);
     console.log(`${name}: ${summary}`);
   } catch (error) {
+    if (t.errors.length) console.error("Browser errors:", t.errors.join("\n"));
     console.error(t.log.split("\n").filter((line) => !line.includes("batch_accepted")).slice(-40).join("\n"));
     throw error;
   } finally {

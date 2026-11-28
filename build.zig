@@ -65,7 +65,7 @@ pub fn build(b: *std.Build) void {
         .{ "web_player_js", "vendor/rrweb/replay.min.js" },
         .{ "web_player_css", "vendor/rrweb/replay.min.css" },
         .{ "web_css", "assets/web/app.css" },
-        .{ "web_js", "assets/web/app.js" },
+        .{ "web_js", "assets/web/app.bundle.js" },
         .{ "web_icons", "assets/web/icons.svg" },
         .{ "web_favicon", "assets/web/favicon.svg" },
         .{ "font_quando", "assets/web/fonts/quando.woff2" },

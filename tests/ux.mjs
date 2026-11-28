@@ -273,7 +273,7 @@ await journey("ux", async (t) => {
   // Phones: the site switcher and the period open as bottom sheets, and
   // every section without a tab is under More.
   await phone.getByRole("button", { name: "Switch website" }).locator("visible=true").click();
-  await phone.locator("#site-menu.as-sheet").getByRole("link", { name: /Add a website/ }).waitFor();
+  await phone.locator("#site-menu[data-presentation=sheet]").getByRole("menuitem", { name: /Add a website/ }).waitFor();
   await phone.keyboard.press("Escape");
   await phone.getByRole("button", { name: "Choose dates" }).click();
   assert.equal(await phone.locator("[popover].as-sheet:popover-open").count(), 1);
