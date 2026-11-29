@@ -1342,7 +1342,7 @@
     var stream = sampled(sessionId) || load("replay") === sessionId;
     if (!stream && !replayConfig.triggers) return;
     function beginRecording() {
-      if (!visitorId || !window.__analyticoRecorder || isExcluded(currentPath)) return;
+      if (!replayConfig || !visitorId || !window.__analyticoRecorder || isExcluded(currentPath)) return;
       replay = window.__analyticoRecorder({
         endpoint: origin + "/r",
         site: site,
@@ -1350,6 +1350,7 @@
         session: sessionId,
         page: function () { return pageId; },
         stream: stream,
+        expiresAt: replayConfig.expires_at_ms,
         maskText: true
       });
     }

@@ -19,7 +19,8 @@
     var pending = [];
     var pendingBytes = 0;
     var seq = 0;
-    var started = Date.now();
+    var deadline = options.expiresAt || Date.now() + maximumMs;
+    if (Date.now() >= deadline) return null;
     var stopped = false;
     var timer = null;
 
@@ -33,7 +34,7 @@
         // CSS is stripped from snapshots; declaration events can only leak
         // custom property names and add no useful replay information.
         if (event && event.type === 3 && event.data && event.data.source === 13) return;
-        if (Date.now() - started > maximumMs) return stop();
+        if (Date.now() >= deadline) return stop();
         if (streaming) {
           pending.push(event);
           pendingBytes += estimate(event);

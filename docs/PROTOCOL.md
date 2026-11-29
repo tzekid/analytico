@@ -127,7 +127,10 @@ compressed (or plain, for the last chunk of a closing page).
 The origin must be one of the site's, the site must be in Full mode with
 recording on, the request must not carry `Sec-GPC: 1`, and a consented page
 view with that session and visitor must exist. A session is capped at 5 MiB
-and 30 minutes; chunks past either cap get `413`.
+and 30 minutes; chunks past either cap get `413`. Once a session has a
+stored recording, `/e` includes its deadline in `replay.expires_at_ms`
+(browser time). After the deadline it omits `replay` on subsequent page views,
+which still count toward analytics.
 
 ## Heatmap overlay
 

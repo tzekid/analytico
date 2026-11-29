@@ -461,7 +461,7 @@ fn serveConnection(shared: *Shared, read_db: *db_mod.Db, stream: std.Io.net.Stre
     };
     // Network reads are complete; the batch joins the next shared commit.
     var job: IngestJob = .{ .arena = arena, .shared = shared, .headers = headers, .path = path, .body = body, .envelope = envelope };
-    commitInGroup(shared, &job);
+    commitInGroup(shared, read_db, &job);
     const outcome = job.outcome;
     if (outcome.forgotten.len != 0) {
         const replays = shared.lockReplays();
@@ -502,7 +502,7 @@ const Outcome = struct {
 /// A batch arriving while no commit runs leads: it takes every queued batch,
 /// runs each in its own savepoint, commits once and wakes the others. A lone
 /// batch commits at once, so light traffic waits for nothing.
-fn commitInGroup(shared: *Shared, job: *IngestJob) void {
+fn commitInGroup(shared: *Shared, read_db: *db_mod.Db, job: *IngestJob) void {
     const io = shared.io;
     shared.ingest_lock.lockUncancelable(io);
     defer shared.ingest_lock.unlock(io);
@@ -518,7 +518,7 @@ fn commitInGroup(shared: *Shared, job: *IngestJob) void {
         shared.ingest_head = null;
         shared.ingest_tail = null;
         shared.ingest_lock.unlock(io);
-        runGroup(shared, group);
+        runGroup(shared, read_db, group);
         shared.ingest_lock.lockUncancelable(io);
         var cursor = group;
         while (cursor) |member| {
@@ -530,7 +530,7 @@ fn commitInGroup(shared: *Shared, job: *IngestJob) void {
     }
 }
 
-fn runGroup(shared: *Shared, group: ?*IngestJob) void {
+fn runGroup(shared: *Shared, read_db: *db_mod.Db, group: ?*IngestJob) void {
     const db = shared.lockWrite();
     defer shared.unlockWrite();
     const failed: Outcome = .{ .status = .service_unavailable, .code = "storage_unavailable" };
@@ -545,7 +545,7 @@ fn runGroup(shared: *Shared, group: ?*IngestJob) void {
             member.outcome = failed;
             continue;
         };
-        member.outcome = ingestBatch(member) catch |err| blk: {
+        member.outcome = ingestBatch(member, read_db) catch |err| blk: {
             db.exec("ROLLBACK TO batch") catch {};
             break :blk .{ .status = .service_unavailable, .code = safeCode(err), .origin = member.headers.origin };
         };
@@ -567,7 +567,7 @@ fn originHost(origin: []const u8) []const u8 {
 
 /// Validates and stores one batch inside the group transaction. Rejections
 /// are counted after rolling the batch's own changes back.
-fn ingestBatch(job: *IngestJob) !Outcome {
+fn ingestBatch(job: *IngestJob, read_db: *db_mod.Db) !Outcome {
     const arena = job.arena;
     const shared = job.shared;
     const store = shared.store;
@@ -634,7 +634,7 @@ fn ingestBatch(job: *IngestJob) !Outcome {
     // Full-mode trackers read the consent decision for this visitor.
     if (source == .browser and envelope.v >= 2 and site.mode == .full) {
         outcome.status = .ok;
-        outcome.json = try decisionJson(arena, shared, site, result);
+        outcome.json = try decisionJson(arena, shared, read_db, site, result, envelope.sent_at_ms);
     }
     return outcome;
 }
@@ -643,7 +643,7 @@ fn ingestBatch(job: *IngestJob) !Outcome {
 /// ("ask", with the banner if the site shows one) or keep or start identity
 /// ("grant"). Consented visitors also get the cross-domain link and replay
 /// settings.
-fn decisionJson(arena: std.mem.Allocator, shared: *Shared, site: store_mod.Site, result: collector.Result) ![]const u8 {
+fn decisionJson(arena: std.mem.Allocator, shared: *Shared, read_db: *db_mod.Db, site: store_mod.Site, result: collector.Result, sent_at_ms: i64) ![]const u8 {
     var out: std.Io.Writer.Allocating = .init(arena);
     const w = &out.writer;
     try w.print("{{\"upgrade\":\"{s}\"", .{if (result.withdrawn) "never" else @tagName(result.decision)});
@@ -675,7 +675,11 @@ fn decisionJson(arena: std.mem.Allocator, shared: *Shared, site: store_mod.Site,
             try w.writeAll(",\"domains\":");
             try std.json.Stringify.value(origins, .{}, w);
         }
-        if (site.replay_percent > 0 or site.replay_triggers) {
+        if (site.replay_percent > 0 or site.replay_triggers) recording: {
+            // Replay timestamps and sent_at_ms both use the browser clock.
+            const start = try read_db.scalar(arena, i64, "SELECT started_at_ms FROM rp.replays WHERE site_id=? AND session_id=? AND visitor_id=?", .{ site.id, identity.session_id, identity.visitor_id });
+            const deadline = start + replay.maximum_session_ms;
+            if (start != 0 and deadline <= sent_at_ms) break :recording;
             try w.print(",\"replay\":{{\"rate\":{d},\"triggers\":{},\"mask_text\":true,\"goals\":[", .{ site.replay_percent, site.replay_triggers });
             var goals = try shared.store.database.prepare(arena, "SELECT match_value FROM goals WHERE site_id=? AND kind='event' ORDER BY name LIMIT 32");
             defer goals.deinit();
@@ -686,7 +690,9 @@ fn decisionJson(arena: std.mem.Allocator, shared: *Shared, site: store_mod.Site,
                 first = false;
                 try std.json.Stringify.value(goals.columnText(0), .{}, w);
             }
-            try w.writeAll("]}");
+            try w.writeByte(']');
+            if (start != 0) try w.print(",\"expires_at_ms\":{d}", .{deadline});
+            try w.writeByte('}');
         }
     };
     try w.writeByte('}');

@@ -190,6 +190,7 @@ await journey("v3", async (t) => {
   const visitorEU = await newContext();
   const eu = await visitorEU.newPage();
   const decision = (target) => target.waitForResponse((response) => response.url().endsWith("/e") && response.status() === 200);
+  const pageViewDecision = (target) => target.waitForResponse((response) => new URL(response.url()).pathname === "/e" && response.status() === 200 && response.request().postData()?.includes('"type":"page_view"'));
   let [response] = await Promise.all([decision(eu), eu.goto(`${originA}/home?utm_source=newsletter&utm_campaign=welcome`)]);
   assert.equal((await response.json()).upgrade, "ask");
   // Nothing is stored before consent; the page view still counts as Lite.
@@ -848,6 +849,32 @@ await journey("v3", async (t) => {
   await consentPage.getByRole("dialog", { name: "Analytics consent" }).getByRole("button", { name: "Allow", exact: true }).click();
   const recordedUrl = new URL((await recordedRequest).url());
   const originalVisitor = recordedUrl.searchParams.get("visitor");
+  // A second tab shares the recording deadline, even while the visit stays active.
+  const session = recordedUrl.searchParams.get("session");
+  await t.until(() => replays.prepare("SELECT 1 FROM replays WHERE session_id=?").get(session), "first replay stored");
+  const nextTab = await consentContext.newPage();
+  const replayNow = Date.now();
+  const deadline = replayNow + 60000;
+  const replayFixture = t.db("replays.db", {});
+  replayFixture.prepare("UPDATE replays SET started_at_ms=? WHERE session_id=?").run(deadline - 30 * 60000, session);
+  replayFixture.close();
+  await nextTab.clock.setFixedTime(replayNow);
+  const uploads = [];
+  nextTab.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/r") uploads.push(Number(url.searchParams.get("last")));
+  });
+  const acceptedReplay = nextTab.waitForResponse((r) => new URL(r.url()).pathname === "/r" && r.status() === 204);
+  const [activeView] = await Promise.all([pageViewDecision(nextTab), nextTab.goto(`${originA}/pricing`)]);
+  assert.equal((await activeView.json()).replay.expires_at_ms, deadline);
+  await acceptedReplay;
+  await nextTab.clock.setFixedTime(deadline + 61000);
+  await nextTab.locator("#basic").click();
+  const [expiredView] = await Promise.all([pageViewDecision(nextTab), nextTab.goto(`${originA}/home`)]);
+  assert.equal((await expiredView.json()).replay, undefined, "expired session must not start another replay");
+  assert.ok(row("SELECT 1 FROM page_views WHERE session_id=? AND path='/home' AND page_id<>?", session, recordedUrl.searchParams.get("page")));
+  await nextTab.close();
+  assert.ok(uploads.length && uploads.every((last) => last < deadline), "only events within the recording window leave the tab");
   // The visit continues on the other domain, which keeps the identity there.
   const storedOn = (target, name) => target.evaluate(([site, key]) => localStorage.getItem(`analytico:${site}:${key}`), [publicId, name]);
   await consentPage.locator("#to-other").click();
@@ -871,7 +898,6 @@ await journey("v3", async (t) => {
   // The other domain still holds the old identity. Told there that it was
   // withdrawn, it stays declined: a later "grant" (a US address) must not
   // start a new identity.
-  const pageViewDecision = (target) => target.waitForResponse((response) => new URL(response.url()).pathname === "/e" && response.status() === 200 && response.request().postData()?.includes('"type":"page_view"'));
   const otherDomain = await consentContext.newPage();
   const [staleView] = await Promise.all([pageViewDecision(otherDomain), otherDomain.goto(`${originB}/welcome`)]);
   assert.equal((await staleView.json()).drop_state, "denied");
