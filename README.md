@@ -206,6 +206,7 @@ screenshots, an accessibility check and the server's timing for each
 
 [PRODUCT.md](PRODUCT.md) · [docs/OPERATIONS.md](docs/OPERATIONS.md) ·
 [docs/PROTOCOL.md](docs/PROTOCOL.md) · [docs/TOUR.md](docs/TOUR.md) ·
+[clients/apple/](clients/apple/) (SwiftUI iOS/macOS client over `/api/v1`) ·
 [AGENTS.md](AGENTS.md) (how the code is meant to stay)
 
 MIT licensed. IP location by [DB-IP](https://db-ip.com) (CC BY 4.0) when
